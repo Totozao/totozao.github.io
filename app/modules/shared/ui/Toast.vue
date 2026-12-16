@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { type ToastMessage } from "~/composables/useToast";
+import type { ToastMessage } from "~/composables/useToast";
 
 const props = defineProps<{
   toast: ToastMessage;
@@ -37,9 +37,9 @@ const typeClasses = computed(() => {
       <p class="text-sm font-medium">{{ toast.message }}</p>
     </div>
     <button
-      @click="emit('close')"
       class="text-gray-400 hover:text-white transition-colors"
       aria-label="Close"
+      @click="emit('close')"
     >
       <svg
         xmlns="http://www.w3.org/2000/svg"
@@ -52,8 +52,8 @@ const typeClasses = computed(() => {
         stroke-linecap="round"
         stroke-linejoin="round"
       >
-        <line x1="18" y1="6" x2="6" y2="18"></line>
-        <line x1="6" y1="6" x2="18" y2="18"></line>
+        <line x1="18" y1="6" x2="6" y2="18" />
+        <line x1="6" y1="6" x2="18" y2="18" />
       </svg>
     </button>
   </div>

@@ -1,0 +1,413 @@
+import {
+  MIN_PLAYERS,
+  aliveHoldersOf,
+  buildNightSteps,
+  checkWinner,
+  dealRoles,
+  detectiveCheck,
+  donCheck,
+  journalistCompare,
+  normalizeConfig,
+  pickRandom,
+  resolveNight,
+  rolesForManualGame,
+  tallyVotes,
+  type GameConfig,
+  type NightAction,
+  type NightOutcome,
+  type NightStep,
+  type Player,
+  type Winner,
+} from "~/game/engine";
+import { ROLES, isEvil, type RoleId } from "~/game/roles";
+
+export type GamePhase = "setup" | "dealing" | "night" | "day" | "voting" | "gameOver";
+export type GameMode = "manual" | "dealt";
+
+export interface NightLog extends Omit<NightOutcome, "players"> {
+  night: number;
+  actions: NightAction[];
+}
+
+export interface FortuneWheel {
+  target: string;
+  chosen: string;
+}
+
+export interface StepInput {
+  /** Players identified for the role on the first night. */
+  identified?: string[];
+  /** Targets of the action; empty means the action is skipped. */
+  targets?: string[];
+}
+
+export interface StepFeedback {
+  tone: "success" | "error" | "info" | "warning";
+  title: string;
+  message: string;
+}
+
+export const useGameStore = defineStore(
+  "game",
+  () => {
+    // --- setup ---------------------------------------------------------------
+    const roster = ref<string[]>([]);
+    const lastCircle = ref<string[]>([]);
+    const config = ref<GameConfig>({ disabledRoles: [], mafiaCount: 1, maxSectarians: 2, fortuneRounds: 2 });
+
+    // --- game ----------------------------------------------------------------
+    const mode = ref<GameMode>("manual");
+    const phase = ref<GamePhase>("setup");
+    const players = ref<Player[]>([]);
+    const rolesInGame = ref<RoleId[]>([]);
+    const sectariansCreated = ref(0);
+    const night = ref(0);
+    const steps = ref<NightStep[]>([]);
+    const stepIndex = ref(0);
+    const pendingActions = ref<NightAction[]>([]);
+    const logs = ref<NightLog[]>([]);
+    const votes = ref<Record<string, number>>({});
+    const wheel = ref<FortuneWheel | null>(null);
+    const winner = ref<Winner | null>(null);
+    const dealtSeen = ref<string[]>([]);
+
+    // --- getters -------------------------------------------------------------
+    const alivePlayers = computed(() => players.value.filter((p) => p.alive));
+    const currentStep = computed<NightStep | undefined>(() => steps.value[stepIndex.value]);
+    const isMasterMode = computed(() => mode.value === "dealt");
+    const day = computed(() => night.value + 1);
+    const lastLog = computed(() => logs.value.at(-1) ?? null);
+    const isFortuneDay = computed(() => day.value <= config.value.fortuneRounds);
+
+    /** Alive players who act during the current step (excluding ones being identified). */
+    const currentActors = computed(() => {
+      const step = currentStep.value;
+      return step ? aliveHoldersOf(players.value, step.role) : [];
+    });
+
+    const findPlayer = (name: string) => players.value.find((p) => p.name === name);
+
+    // --- setup actions ---------------------------------------------------------
+    const addPlayer = (rawName: string) => {
+      const name = rawName.trim().replace(/\s+/g, " ");
+      if (!name) throw new Error("Введите имя игрока");
+      if (roster.value.some((n) => n.toLowerCase() === name.toLowerCase())) {
+        throw new Error("Игрок с таким именем уже существует");
+      }
+      roster.value.push(name);
+      return name;
+    };
+
+    const removePlayer = (name: string) => {
+      roster.value = roster.value.filter((n) => n !== name);
+    };
+
+    const isRoleDisabled = (role: RoleId) => config.value.disabledRoles.includes(role);
+
+    const toggleRole = (role: RoleId) => {
+      config.value.disabledRoles = isRoleDisabled(role)
+        ? config.value.disabledRoles.filter((r) => r !== role)
+        : [...config.value.disabledRoles, role];
+    };
+
+    const resetGameState = () => {
+      players.value = [];
+      rolesInGame.value = [];
+      sectariansCreated.value = 0;
+      night.value = 0;
+      steps.value = [];
+      stepIndex.value = 0;
+      pendingActions.value = [];
+      logs.value = [];
+      votes.value = {};
+      wheel.value = null;
+      winner.value = null;
+      dealtSeen.value = [];
+    };
+
+    const prepareStart = () => {
+      if (roster.value.length < MIN_PLAYERS) throw new Error(`Недостаточно игроков (минимум ${MIN_PLAYERS})`);
+      config.value = normalizeConfig(config.value);
+      if (config.value.mafiaCount * 2 >= roster.value.length) {
+        throw new Error("Мафии должно быть меньше половины игроков");
+      }
+      resetGameState();
+      lastCircle.value = [...roster.value];
+    };
+
+    /** Host identifies roles during the first night. */
+    const startManualGame = () => {
+      prepareStart();
+      mode.value = "manual";
+      players.value = roster.value.map((name) => ({ name, role: null, alive: true, luckUsed: false }));
+      rolesInGame.value = rolesForManualGame(config.value);
+      startNight(0);
+    };
+
+    /** Roles are dealt randomly and shown to each player on the device. */
+    const startDealtGame = () => {
+      prepareStart();
+      mode.value = "dealt";
+      players.value = dealRoles(roster.value, config.value);
+      rolesInGame.value = [...new Set(players.value.map((p) => p.role!))].filter((r) => r !== "civilian");
+      sectariansCreated.value = players.value.filter((p) => p.role === "sectarian").length;
+      phase.value = "dealing";
+    };
+
+    const markRoleSeen = (name: string) => {
+      if (!dealtSeen.value.includes(name)) dealtSeen.value.push(name);
+    };
+
+    const finishDealing = () => {
+      if (phase.value !== "dealing") return;
+      startNight(0);
+    };
+
+    const newGame = () => {
+      resetGameState();
+      phase.value = "setup";
+    };
+
+    // --- night -----------------------------------------------------------------
+    const startNight = (index: number) => {
+      night.value = index;
+      steps.value = buildNightSteps(players.value, rolesInGame.value, config.value, index);
+      stepIndex.value = 0;
+      pendingActions.value = [];
+      phase.value = "night";
+    };
+
+    const pendingRecruits = () => pendingActions.value.filter((a) => a.type === "recruit" && a.accepted).length;
+
+    const actorLabel = (role: RoleId, identified: string[]) => {
+      const names = [...new Set([...aliveHoldersOf(players.value, role).map((p) => p.name), ...identified])];
+      return names.length ? names.join(", ") : ROLES[role].name;
+    };
+
+    const validateStep = (step: NightStep, identified: string[], targets: string[]) => {
+      const unique = (list: string[]) => new Set(list).size === list.length;
+      if (identified.length !== step.identifyCount || !unique(identified)) {
+        throw new Error(`Выберите игроков на роль «${ROLES[step.role].name}»`);
+      }
+      for (const name of identified) {
+        const player = findPlayer(name);
+        if (!player?.alive || player.role !== null) throw new Error(`${name} уже имеет роль`);
+      }
+      if (!step.act && targets.length) throw new Error("Эта роль сейчас не действует");
+      if (!unique(targets)) throw new Error("Выберите разных игроков");
+
+      const actingNames = new Set([...currentActors.value.map((p) => p.name), ...identified]);
+      for (const name of targets) {
+        if (!findPlayer(name)?.alive) throw new Error(`Игрок ${name} не в игре`);
+        if (actingNames.has(name)) throw new Error("Игрок не может выбрать самого себя");
+      }
+      const kind = ROLES[step.role].nightAction;
+      const expected = kind === "compare" ? 2 : 1;
+      if (targets.length && targets.length !== expected) throw new Error("Неверное количество целей");
+    };
+
+    /**
+     * Records the current step: identifies players (first night) and stores the
+     * action, which is applied together with all others when the night ends.
+     */
+    const submitStep = (input: StepInput): StepFeedback | null => {
+      const step = currentStep.value;
+      if (phase.value !== "night" || !step) throw new Error("Сейчас нет ночного хода");
+      const identified = input.identified ?? [];
+      const targets = input.targets ?? [];
+      validateStep(step, identified, targets);
+
+      for (const name of identified) {
+        findPlayer(name)!.role = step.role;
+        if (step.role === "sectarian") sectariansCreated.value++;
+      }
+
+      // First night with no plain mafia: the don is identified only in the next
+      // step, but the mafia kill still happens.
+      const donIdentifiedLater =
+        night.value === 0 && step.role === "mafia" && rolesInGame.value.includes("don") && !players.value.some((p) => p.role === "don");
+      const actorsAlive = currentActors.value.length > 0 || donIdentifiedLater;
+      let feedback: StepFeedback | null = null;
+
+      if (step.act && actorsAlive) {
+        const action: NightAction = {
+          role: step.role,
+          type: targets.length ? ROLES[step.role].nightAction! : "skip",
+          actor: actorLabel(step.role, identified),
+          targets,
+        };
+        const roleOf = (name: string) => findPlayer(name)?.role ?? null;
+        const title = ROLES[step.role].name;
+        const [first, second] = targets;
+
+        if (action.type === "check" && first) {
+          if (step.role === "don") {
+            action.result = donCheck(roleOf(first));
+            feedback = { tone: action.result.startsWith("закон") ? "error" : "info", title, message: `${first} — ${action.result}` };
+          } else {
+            action.result = detectiveCheck(roleOf(first));
+            feedback = { tone: isEvil(roleOf(first)) ? "error" : "success", title, message: `${first} — ${action.result}` };
+          }
+        } else if (action.type === "compare" && first && second) {
+          action.result = journalistCompare(roleOf(first), roleOf(second));
+          feedback = { tone: action.result === "одна команда" ? "success" : "warning", title, message: `${first} и ${second} — ${action.result}` };
+        } else if (action.type === "recruit" && first) {
+          const alreadySectarian = roleOf(first) === "sectarian";
+          const limitReached = sectariansCreated.value + pendingRecruits() >= config.value.maxSectarians;
+          action.accepted = !alreadySectarian && !limitReached;
+          action.result = action.accepted ? "завербован (утром)" : alreadySectarian ? "уже в секте" : "лимит сектантов исчерпан";
+          feedback = { tone: action.accepted ? "success" : "error", title, message: `${first}: ${action.result}` };
+        }
+
+        pendingActions.value.push(action);
+      }
+
+      advanceStep();
+      return feedback;
+    };
+
+    /** First night: nobody has this role, so remove it from the game. */
+    const dropCurrentRole = () => {
+      const step = currentStep.value;
+      if (phase.value !== "night" || !step || step.identifyCount === 0) return;
+      rolesInGame.value = rolesInGame.value.filter((r) => r !== step.role);
+      advanceStep();
+    };
+
+    const advanceStep = () => {
+      if (stepIndex.value < steps.value.length - 1) stepIndex.value++;
+      else finishNight();
+    };
+
+    const finishNight = () => {
+      if (phase.value !== "night") return;
+      const outcome = resolveNight(players.value, pendingActions.value);
+      players.value = outcome.players;
+      sectariansCreated.value += outcome.recruited.length;
+
+      if (night.value === 0) {
+        for (const player of players.value) player.role ??= "civilian";
+        rolesInGame.value = rolesInGame.value.filter((role) => players.value.some((p) => p.role === role));
+      }
+
+      const { players: _players, ...summary } = outcome;
+      logs.value.push({ night: night.value, actions: [...pendingActions.value], ...summary });
+      pendingActions.value = [];
+      steps.value = [];
+      stepIndex.value = 0;
+
+      if (!endIfWinner()) phase.value = "day";
+    };
+
+    // --- day & voting ---------------------------------------------------------------
+    const startVoting = () => {
+      if (phase.value !== "day") return;
+      votes.value = Object.fromEntries(alivePlayers.value.map((p) => [p.name, 0]));
+      wheel.value = null;
+      phase.value = "voting";
+    };
+
+    const changeVote = (name: string, delta: 1 | -1) => {
+      if (phase.value !== "voting" || wheel.value || votes.value[name] === undefined) return;
+      votes.value[name] = Math.max(0, votes.value[name] + delta);
+    };
+
+    /** Returns what happened so the UI can announce it. */
+    const finishVoting = (): { kind: "none" | "tie" | "kicked" | "wheel"; target?: string } => {
+      if (phase.value !== "voting" || wheel.value) return { kind: "none" };
+      const result = tallyVotes(votes.value);
+      if (result.kind !== "kick") {
+        endDay(null);
+        return { kind: result.kind };
+      }
+      if (isFortuneDay.value) {
+        const chosen = pickRandom(alivePlayers.value)!.name;
+        wheel.value = { target: result.target, chosen };
+        return { kind: "wheel", target: result.target };
+      }
+      endDay(result.target);
+      return { kind: "kicked", target: result.target };
+    };
+
+    /** Called after the fortune wheel animation; result was fixed in `finishVoting`. */
+    const applyWheel = (): { saved: boolean; target: string; chosen: string } | null => {
+      if (phase.value !== "voting" || !wheel.value) return null;
+      const { target, chosen } = wheel.value;
+      const saved = target === chosen;
+      endDay(saved ? null : target);
+      return { saved, target, chosen };
+    };
+
+    const skipVoting = () => {
+      if (phase.value === "voting" && !wheel.value) endDay(null);
+    };
+
+    const endDay = (kicked: string | null) => {
+      if (kicked) {
+        const player = findPlayer(kicked);
+        if (player) player.alive = false;
+      }
+      votes.value = {};
+      wheel.value = null;
+      lastCircle.value = alivePlayers.value.map((p) => p.name);
+      if (!endIfWinner()) startNight(night.value + 1);
+    };
+
+    const endIfWinner = () => {
+      const result = checkWinner(players.value);
+      if (!result) return false;
+      winner.value = result;
+      phase.value = "gameOver";
+      return true;
+    };
+
+    return {
+      roster,
+      lastCircle,
+      config,
+      mode,
+      phase,
+      players,
+      rolesInGame,
+      sectariansCreated,
+      night,
+      steps,
+      stepIndex,
+      pendingActions,
+      logs,
+      votes,
+      wheel,
+      winner,
+      dealtSeen,
+      alivePlayers,
+      currentStep,
+      currentActors,
+      isMasterMode,
+      day,
+      lastLog,
+      isFortuneDay,
+      addPlayer,
+      removePlayer,
+      isRoleDisabled,
+      toggleRole,
+      startManualGame,
+      startDealtGame,
+      markRoleSeen,
+      finishDealing,
+      newGame,
+      submitStep,
+      dropCurrentRole,
+      finishNight,
+      startVoting,
+      changeVote,
+      finishVoting,
+      applyWheel,
+      skipVoting,
+    };
+  },
+  {
+    persist: {
+      storage: piniaPluginPersistedstate.localStorage(),
+    },
+  },
+);

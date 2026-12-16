@@ -1,20 +1,18 @@
 <script setup lang="ts">
-import type { IPlayer } from "~/models/playerInfo";
-
-const { player } = defineProps<{
-  player: IPlayer;
+const { name } = defineProps<{
+  name: string;
 }>();
 
-const emits = defineEmits<{
-  (e: "removePlayer", playerId: string): void;
+const emit = defineEmits<{
+  (e: "removePlayer", name: string): void;
 }>();
 </script>
 
 <template>
-  <div class="w-full flex justify-between">
-    <h3 class="font-medium">{{ player.name }}</h3>
-    <button class="cursor-pointer" @click="emits('removePlayer', player.name)">
-      <SharedUiIcon icon="cross"></SharedUiIcon>
+  <div class="w-full flex justify-between items-center">
+    <h3 class="font-medium">{{ name }}</h3>
+    <button class="cursor-pointer" :aria-label="`Удалить ${name}`" @click="emit('removePlayer', name)">
+      <SharedUiIcon icon="cross" />
     </button>
   </div>
 </template>
