@@ -23,10 +23,14 @@ const identifyOptions = (index: number) => {
 
 const actorNames = computed(() => new Set([...game.currentActors.map((p) => p.name), ...identified.value.filter(Boolean)]));
 
+const healBlocked = computed(() => (step.role === "doctor" && step.act ? game.doctorBlockedTarget : null));
+
 const targetOptions = (index: number) => {
   const taken = others(targets.value, index);
   return toOptions(
-    game.alivePlayers.filter((p) => !actorNames.value.has(p.name) && !taken.has(p.name)).map((p) => p.name),
+    game.alivePlayers
+      .filter((p) => !actorNames.value.has(p.name) && !taken.has(p.name) && p.name !== healBlocked.value)
+      .map((p) => p.name),
   );
 };
 
@@ -53,6 +57,9 @@ const submit = (skip = false) => {
     <p v-if="step.act && actorsText" class="w-full rounded-xl border border-emerald-400/20 bg-emerald-400/10 px-3 py-1 text-sm font-medium text-emerald-200">
       {{ step.role === "mafia" ? `Мафия действует командой: ${actorsText}` : `Ходит ${actorsText}` }}.
       Себя выбрать нельзя.
+    </p>
+    <p v-if="healBlocked" class="w-full rounded-xl border border-sky-400/20 bg-sky-400/10 px-3 py-1 text-sm font-medium text-sky-200">
+      {{ healBlocked }} лечили прошлой ночью — две ночи подряд лечить одного игрока нельзя.
     </p>
     <p v-if="actorsDead" class="w-full rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-1 text-sm font-medium text-amber-300">
       Игрок с этой ролью выбыл — выбор ни на что не влияет. Разыграйте ход для вида.

@@ -1,6 +1,7 @@
 import {
   MIN_PLAYERS,
   aliveHoldersOf,
+  blockedHealTarget,
   buildNightSteps,
   checkWinner,
   dealRoles,
@@ -83,6 +84,12 @@ export const useGameStore = defineStore(
     const votesLeft = computed(() => Math.max(alivePlayers.value.length - totalVotes.value, 0));
 
     /** Alive players who act during the current step (excluding ones being identified). */
+    /** Player the doctor healed last night; logs hold exactly one entry per night. */
+    const doctorBlockedTarget = computed(() => {
+      const previous = logs.value.at(-1);
+      return previous && previous.night === night.value - 1 ? blockedHealTarget(previous.actions) : null;
+    });
+
     const currentActors = computed(() => {
       const step = currentStep.value;
       return step ? aliveHoldersOf(players.value, step.role) : [];
@@ -203,6 +210,9 @@ export const useGameStore = defineStore(
       for (const name of targets) {
         if (!findPlayer(name)?.alive) throw new Error(`Игрок ${name} не в игре`);
         if (actingNames.has(name)) throw new Error("Игрок не может выбрать самого себя");
+        if (step.role === "doctor" && name === doctorBlockedTarget.value) {
+          throw new Error(`Доктор не может лечить ${name} две ночи подряд`);
+        }
       }
       const kind = ROLES[step.role].nightAction;
       const expected = kind === "compare" ? 2 : 1;
@@ -390,6 +400,7 @@ export const useGameStore = defineStore(
       alivePlayers,
       currentStep,
       currentActors,
+      doctorBlockedTarget,
       isMasterMode,
       day,
       lastLog,

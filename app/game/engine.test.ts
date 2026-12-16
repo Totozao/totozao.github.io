@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  blockedHealTarget,
   buildNightSteps,
   checkWinner,
   dealRoles,
@@ -180,6 +181,15 @@ describe("dealRoles", () => {
     const dealt = dealRoles(names(10), config({ mafiaCount: 3, disabledRoles: ["maniac", "patrol"] }), seeded());
     expect(dealt.filter((x) => x.role === "mafia")).toHaveLength(3);
     expect(dealt.some((x) => x.role === "maniac" || x.role === "patrol")).toBe(false);
+  });
+});
+
+describe("blockedHealTarget", () => {
+  it("returns last night's heal target only", () => {
+    expect(blockedHealTarget(undefined)).toBeNull();
+    expect(blockedHealTarget([kill("mafia", "A")])).toBeNull();
+    expect(blockedHealTarget([{ role: "doctor", type: "skip", actor: "d", targets: [] }])).toBeNull();
+    expect(blockedHealTarget([kill("mafia", "A"), heal("B")])).toBe("B");
   });
 });
 

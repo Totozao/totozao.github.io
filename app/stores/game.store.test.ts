@@ -147,6 +147,34 @@ describe("dealt game", () => {
     expect(game.votes).toMatchObject({ Зоя: 9, Аня: 1, Борис: 0 });
   });
 
+  it("doctor can't heal the same player two nights in a row", () => {
+    const game = dealt();
+    const nextNight = () => {
+      game.startVoting();
+      game.skipVoting();
+    };
+    const playDoctorNight = (healTarget?: string) => {
+      while (game.currentStep?.role !== "doctor") game.submitStep({});
+      return game.submitStep({ targets: healTarget ? [healTarget] : [] });
+    };
+
+    playDoctorNight("Аня"); // night 1: Аня
+    nextNight();
+    expect(game.doctorBlockedTarget).toBe("Аня");
+    while (game.currentStep?.role !== "doctor") game.submitStep({});
+    expect(() => game.submitStep({ targets: ["Аня"] })).toThrow(/две ночи подряд/);
+    game.submitStep({ targets: ["Борис"] }); // night 2: Борис
+    nextNight();
+    expect(game.doctorBlockedTarget).toBe("Борис");
+    playDoctorNight("Аня"); // night 3: Аня again is fine
+    nextNight();
+    playDoctorNight(); // night 4: skip
+    nextNight();
+    expect(game.doctorBlockedTarget).toBeNull(); // night 5: anyone, incl. Аня
+    playDoctorNight("Аня");
+    expect(game.lastLog?.actions.some((a) => a.type === "heal" && a.targets[0] === "Аня")).toBe(true);
+  });
+
   it("fortune wheel can be disabled with 0 rounds", () => {
     const game = dealt();
     game.config.fortuneRounds = 0;

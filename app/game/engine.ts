@@ -198,6 +198,13 @@ export const buildNightSteps = (
   return steps;
 };
 
+/**
+ * The doctor can't heal the same player two nights in a row.
+ * Returns the player healed on the previous night (if any) — they are blocked tonight.
+ */
+export const blockedHealTarget = (previousNightActions: readonly NightAction[] | undefined): string | null =>
+  previousNightActions?.find((a) => a.role === "doctor" && a.type === "heal")?.targets[0] ?? null;
+
 export const detectiveCheck = (targetRole: RoleId | null) =>
   isEvil(targetRole) ? "мафия/сектант/маньяк" : "мирный";
 
