@@ -1,21 +1,22 @@
 <script setup lang="ts">
-import type { IRole } from "~/models/playerInfo";
+import type { RoleDef } from "~/game/roles";
 
-const { role } = defineProps<{
-  role: IRole;
+const { role, disabled } = defineProps<{
+  role: RoleDef;
+  disabled: boolean;
 }>();
 
-const playersInfo = usePlayersInfo();
+const emit = defineEmits<{
+  (e: "toggle"): void;
+}>();
 </script>
 
 <template>
   <div
-    class="flex w-full items-center max-sm:flex-col max-sm:gap-[10px] max-sm:border-b-[1px] max-sm:border-neutral-800 max-sm:pb-[10px] justify-between"
+    class="flex w-full items-center justify-between gap-3 max-sm:flex-col max-sm:border-b max-sm:border-neutral-800 max-sm:pb-[10px]"
+    :title="role.description"
   >
-    <span class="font-medium">{{ role.name }}</span>
-    <SharedUiButton
-      :text="playersInfo.isRoleInactive(role) ? 'Включить' : 'Выключить'"
-      @click="playersInfo.mutateInactiveRoles(role.value)"
-    ></SharedUiButton>
+    <span class="font-medium" :class="disabled ? 'text-neutral-500 line-through' : ''">{{ role.name }}</span>
+    <SharedUiButton :text="disabled ? 'Включить' : 'Выключить'" @click="emit('toggle')" />
   </div>
 </template>

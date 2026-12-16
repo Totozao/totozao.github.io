@@ -3,46 +3,38 @@ const { isModalVisible } = defineProps<{
   isModalVisible: boolean;
 }>();
 
-const emits = defineEmits<{
+const emit = defineEmits<{
   (e: "closeModal"): void;
   (e: "addPlayer", playerName: string): void;
 }>();
 
-const playerName = ref<string>("");
+const playerName = ref("");
 
-const handleKeyPress = () => {
-  if (playerName.value) {
-    emits("addPlayer", playerName.value);
-  } else {
-    useToast().addToast({
-      type: "error",
-      message: "Пожалуйста, введите имя",
-    });
-  }
+// Start with an empty field every time the modal opens.
+watch(
+  () => isModalVisible,
+  (visible) => {
+    if (visible) playerName.value = "";
+  },
+);
+
+const submit = () => {
+  if (playerName.value.trim()) emit("addPlayer", playerName.value);
 };
 </script>
 
 <template>
-  <SharedUiModal :isModalVisible="isModalVisible">
-    <div
-      class="rounded-[24px] relative flex flex-col gap-[12px] bg-white select-none p-[24px]"
-    >
+  <SharedUiModal :is-modal-visible="isModalVisible">
+    <div class="relative z-10 flex flex-col gap-[12px] select-none">
       <button
-        class="absolute flex items-center justify-center top-[12px] right-[12px] cursor-pointer"
-        @click="emits('closeModal')"
+        class="absolute flex items-center justify-center -top-2 -right-2 cursor-pointer"
+        aria-label="Закрыть"
+        @click="emit('closeModal')"
       >
-        <SharedUiIcon icon="cross"></SharedUiIcon>
+        <SharedUiIcon icon="cross" />
       </button>
-      <SharedUiInput
-        label="Имя"
-        v-model="playerName"
-        @enterPressed="handleKeyPress"
-      ></SharedUiInput>
-      <SharedUiButton
-        :disabled="!playerName"
-        text="Добавить"
-        @click="emits('addPlayer', playerName)"
-      ></SharedUiButton>
+      <SharedUiInput v-model="playerName" label="Имя" @enter-pressed="submit" />
+      <SharedUiButton :disabled="!playerName.trim()" text="Добавить" @click="submit" />
     </div>
   </SharedUiModal>
 </template>

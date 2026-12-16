@@ -10,7 +10,7 @@
         >
           <div
             class="absolute inset-0 bg-gradient-to-br from-rose-500/5 to-purple-600/5 pointer-events-none rounded-2xl"
-          ></div>
+          />
           <slot />
         </div>
       </div>
@@ -19,22 +19,16 @@
 </template>
 
 <script lang="ts" setup>
-import { watch } from "vue";
-
 const { isModalVisible } = defineProps<{
   isModalVisible: boolean;
 }>();
 
-watch(
-  () => isModalVisible,
-  (newValue) => {
-    if (newValue) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "auto";
-    }
-  },
-);
+const setScrollLock = (locked: boolean) => {
+  document.body.style.overflow = locked ? "hidden" : "";
+};
+
+watch(() => isModalVisible, setScrollLock, { immediate: true });
+onBeforeUnmount(() => setScrollLock(false));
 </script>
 
 <style>

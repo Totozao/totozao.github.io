@@ -1,0 +1,192 @@
+import { computed, ref } from "vue";
+import { createPinia, defineStore, setActivePinia } from "pinia";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The store relies on Nuxt auto-imports; provide them as globals.
+vi.stubGlobal("ref", ref);
+vi.stubGlobal("computed", computed);
+vi.stubGlobal("defineStore", defineStore);
+vi.stubGlobal("piniaPluginPersistedstate", { localStorage: () => undefined });
+
+let useGameStore: typeof import("./game.store").useGameStore;
+beforeAll(async () => {
+  ({ useGameStore } = await import("./game.store"));
+});
+
+const NAMES = ["Аня", "Борис", "Вика", "Гена", "Даша", "Егор", "Женя", "Зоя", "Игорь", "Катя"];
+
+const setup = () => {
+  const game = useGameStore();
+  NAMES.forEach((n) => game.addPlayer(n));
+  return game;
+};
+
+const roleOf = (game: ReturnType<typeof useGameStore>, name: string) => game.players.find((p) => p.name === name)?.role;
+const aliveOf = (game: ReturnType<typeof useGameStore>, name: string) => game.players.find((p) => p.name === name)?.alive;
+
+beforeEach(() => setActivePinia(createPinia()));
+
+describe("setup", () => {
+  it("validates player names", () => {
+    const game = useGameStore();
+    expect(game.addPlayer("  Аня   Петрова ")).toBe("Аня Петрова");
+    expect(() => game.addPlayer("аня петрова")).toThrow();
+    expect(() => game.addPlayer("   ")).toThrow();
+  });
+
+  it("refuses to start with too few players or too many mafia", () => {
+    const game = useGameStore();
+    ["a", "b", "c"].forEach((n) => game.addPlayer(n));
+    expect(() => game.startManualGame()).toThrow();
+    ["d", "e", "f"].forEach((n) => game.addPlayer(n));
+    game.config.mafiaCount = 3;
+    expect(() => game.startManualGame()).toThrow();
+  });
+});
+
+describe("manual game: first night", () => {
+  it("identifies roles, resolves at dawn, then plays a day", () => {
+    const game = setup();
+    game.config.disabledRoles = ["patrol", "journalist", "lucky-guy", "sectarian"];
+    game.startManualGame();
+    expect(game.phase).toBe("night");
+    expect(game.steps.map((s) => s.role)).toEqual(["detective", "maniac", "mafia", "don", "maniac", "detective", "doctor"]);
+
+    game.submitStep({ identified: ["Аня"] }); // detective intro
+    game.submitStep({ identified: ["Борис"] }); // maniac intro
+    expect(() => game.submitStep({ identified: ["Аня"], targets: ["Вика"] })).toThrow(); // Аня already has a role
+    game.submitStep({ identified: ["Вика"], targets: ["Гена"] }); // mafia kills Гена
+    const donFeedback = game.submitStep({ identified: ["Даша"], targets: ["Аня"] });
+    expect(donFeedback?.message).toContain("закон");
+    game.submitStep({ targets: ["Аня"] }); // maniac kills detective
+    expect(aliveOf(game, "Аня")).toBe(true); // nobody dies before dawn
+    const check = game.submitStep({ targets: ["Борис"] }); // detective still acts this night
+    expect(check?.tone).toBe("error");
+    game.submitStep({ identified: ["Егор"], targets: ["Гена"] }); // doctor saves Гена
+
+    expect(game.phase).toBe("day");
+    expect(aliveOf(game, "Гена")).toBe(true);
+    expect(aliveOf(game, "Аня")).toBe(false);
+    expect(game.lastLog?.deaths).toEqual(["Аня"]);
+    expect(game.players.find((p) => p.name === "Гена")).toMatchObject({ alive: true, role: "civilian" });
+    expect(game.players.every((p) => p.role !== null)).toBe(true);
+  });
+
+  it("dropping a missing role removes it from later nights", () => {
+    const game = setup();
+    game.config.disabledRoles = ["patrol", "journalist", "lucky-guy", "sectarian", "maniac", "don"];
+    game.startManualGame();
+    game.submitStep({ identified: ["Аня"] }); // detective intro
+    game.submitStep({ identified: ["Вика"], targets: ["Гена"] }); // mafia
+    game.submitStep({ targets: ["Вика"] }); // detective
+    game.dropCurrentRole(); // doctor not present
+    expect(game.rolesInGame).toEqual(["mafia", "detective"]);
+  });
+});
+
+describe("dealt game", () => {
+  const dealt = () => {
+    const game = setup();
+    game.startDealtGame();
+    expect(game.phase).toBe("dealing");
+    // Make the table deterministic for the assertions below.
+    const roles = ["mafia", "don", "maniac", "detective", "doctor", "patrol", "lucky-guy", "civilian", "civilian", "civilian"] as const;
+    game.players = NAMES.map((name, i) => ({ name, role: roles[i]!, alive: true, luckUsed: false }));
+    game.rolesInGame = ["mafia", "don", "maniac", "detective", "doctor", "patrol", "lucky-guy"];
+    game.finishDealing();
+    return game;
+  };
+
+  it("patrol does not join mid-night when the detective is shot", () => {
+    const game = dealt();
+    expect(game.steps.map((s) => s.role)).toEqual(["mafia", "don", "maniac", "detective", "doctor"]);
+    game.submitStep({ targets: ["Гена"] }); // mafia shoots detective
+    game.submitStep({ targets: ["Катя"] }); // don
+    game.submitStep({ targets: ["Зоя"] }); // maniac
+    game.submitStep({ targets: ["Аня"] }); // detective
+    game.submitStep({ targets: ["Гена"] }); // doctor saves detective
+    expect(game.phase).toBe("day");
+    expect(game.lastLog?.deaths).toEqual(["Зоя"]);
+    expect(game.lastLog?.actions).toHaveLength(5);
+  });
+
+  it("voting with fortune wheel, then patrol takes over", () => {
+    const game = dealt();
+    game.finishNight(); // nothing happens
+    game.startVoting();
+    game.changeVote("Гена", 1);
+    game.changeVote("Гена", 1);
+    game.changeVote("Аня", 1);
+    game.changeVote("Аня", -1);
+    expect(game.votes).toMatchObject({ Гена: 2, Аня: 0 });
+
+    const result = game.finishVoting();
+    expect(result.kind).toBe("wheel"); // day 1 <= 2 fortune rounds
+    game.changeVote("Гена", 1); // locked while wheel spins
+    expect(game.votes["Гена"]).toBe(2);
+    game.wheel = { target: "Гена", chosen: "Зоя" };
+    expect(game.applyWheel()).toMatchObject({ saved: false });
+    expect(aliveOf(game, "Гена")).toBe(false);
+    expect(game.phase).toBe("night");
+    expect(game.night).toBe(1);
+    expect(game.steps.some((s) => s.role === "patrol" && s.act)).toBe(true);
+  });
+
+  it("fortune wheel can be disabled with 0 rounds", () => {
+    const game = dealt();
+    game.config.fortuneRounds = 0;
+    game.finishNight();
+    game.startVoting();
+    game.changeVote("Зоя", 1);
+    expect(game.finishVoting()).toEqual({ kind: "kicked", target: "Зоя" });
+  });
+
+  it("recruit respects the sect limit and applies at dawn", () => {
+    const game = setup();
+    game.config.maxSectarians = 2;
+    game.startDealtGame();
+    game.players = NAMES.map((name, i) => ({
+      name,
+      role: i === 0 ? "sectarian" : i === 1 ? "mafia" : "civilian",
+      alive: true,
+      luckUsed: false,
+    }));
+    game.rolesInGame = ["sectarian", "mafia"];
+    game.sectariansCreated = 1;
+    game.finishDealing();
+
+    game.submitStep({ targets: ["Катя"] }); // mafia
+    const recruit = game.submitStep({ targets: ["Вика"] });
+    expect(recruit?.tone).toBe("success");
+    expect(roleOf(game, "Вика")).toBe("sectarian");
+
+    game.startVoting();
+    game.skipVoting();
+    game.submitStep({ targets: ["Зоя"] }); // mafia
+    const second = game.submitStep({ targets: ["Гена"] }); // limit reached (2)
+    expect(second?.tone).toBe("error");
+    expect(roleOf(game, "Гена")).toBe("civilian");
+  });
+
+  it("ends the game when a team wins and stays over", () => {
+    const game = setup();
+    game.startDealtGame();
+    game.players = NAMES.slice(0, 6).map((name, i) => ({
+      name,
+      role: i === 0 ? "mafia" : "civilian",
+      alive: true,
+      luckUsed: false,
+    }));
+    game.rolesInGame = ["mafia"];
+    game.finishDealing();
+    game.finishNight();
+    game.startVoting();
+    game.changeVote("Аня", 1);
+    game.config.fortuneRounds = 0;
+    game.finishVoting();
+    expect(game.phase).toBe("gameOver");
+    expect(game.winner?.team).toBe("town");
+    game.startVoting();
+    expect(game.phase).toBe("gameOver");
+  });
+});

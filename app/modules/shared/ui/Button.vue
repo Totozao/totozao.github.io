@@ -15,7 +15,7 @@ const { text, disabled } = defineProps<{
         : 'bg-neutral-900 border border-neutral-700 hover:border-rose-500/50 hover:shadow-[0_0_20px_rgba(244,63,94,0.3)] hover:-translate-y-0.5'
     ]"
   >
-    <div class="absolute inset-0 bg-gradient-to-r from-rose-500/20 to-purple-600/20 opacity-0 group-hover:opacity-100 transition-opacity duration-300" v-if="!disabled"></div>
+    <div v-if="!disabled" class="absolute inset-0 bg-gradient-to-r from-rose-500/20 to-purple-600/20 opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
     <span class="relative z-10">{{ text }}</span>
   </button>
 </template>

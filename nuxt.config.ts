@@ -3,6 +3,9 @@ import tailwindcss from "@tailwindcss/vite";
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   compatibilityDate: "2025-07-15",
+  // All game state lives in localStorage, so render on the client only
+  // (avoids hydration mismatches and the need for <ClientOnly> everywhere).
+  ssr: false,
   devtools: { enabled: true },
 
   components: [
@@ -35,6 +38,7 @@ export default defineNuxtConfig({
     optimizeDeps: {
       include: ["@vue/devtools-core", "@vue/devtools-kit"],
     },
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Vite plugin type mismatch between Nuxt and @tailwindcss/vite
     plugins: [tailwindcss() as any],
   },
 
