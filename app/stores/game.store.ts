@@ -78,6 +78,9 @@ export const useGameStore = defineStore(
     const day = computed(() => night.value + 1);
     const lastLog = computed(() => logs.value.at(-1) ?? null);
     const isFortuneDay = computed(() => day.value <= config.value.fortuneRounds);
+    /** Every alive player has one vote, so the total can't exceed the number of alive players. */
+    const totalVotes = computed(() => Object.values(votes.value).reduce((sum, n) => sum + n, 0));
+    const votesLeft = computed(() => Math.max(alivePlayers.value.length - totalVotes.value, 0));
 
     /** Alive players who act during the current step (excluding ones being identified). */
     const currentActors = computed(() => {
@@ -307,9 +310,14 @@ export const useGameStore = defineStore(
       phase.value = "voting";
     };
 
-    const changeVote = (name: string, delta: 1 | -1) => {
-      if (phase.value !== "voting" || wheel.value || votes.value[name] === undefined) return;
-      votes.value[name] = Math.max(0, votes.value[name] + delta);
+    /** Returns `false` when the vote was rejected. */
+    const changeVote = (name: string, delta: 1 | -1): boolean => {
+      const current = votes.value[name];
+      if (phase.value !== "voting" || wheel.value || current === undefined) return false;
+      if (delta > 0 && votesLeft.value === 0) return false;
+      if (delta < 0 && current === 0) return false;
+      votes.value[name] = current + delta;
+      return true;
     };
 
     /** Returns what happened so the UI can announce it. */
@@ -386,6 +394,8 @@ export const useGameStore = defineStore(
       day,
       lastLog,
       isFortuneDay,
+      totalVotes,
+      votesLeft,
       addPlayer,
       removePlayer,
       isRoleDisabled,

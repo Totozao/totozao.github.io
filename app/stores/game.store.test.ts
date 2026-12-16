@@ -132,6 +132,21 @@ describe("dealt game", () => {
     expect(game.steps.some((s) => s.role === "patrol" && s.act)).toBe(true);
   });
 
+  it("total votes can't exceed the number of alive players", () => {
+    const game = dealt();
+    game.finishNight();
+    game.startVoting();
+    expect(game.alivePlayers).toHaveLength(10);
+    for (let i = 0; i < 10; i++) expect(game.changeVote("Зоя", 1)).toBe(true);
+    expect(game.changeVote("Аня", 1)).toBe(false);
+    expect(game.totalVotes).toBe(10);
+    expect(game.votesLeft).toBe(0);
+    expect(game.changeVote("Зоя", -1)).toBe(true);
+    expect(game.changeVote("Аня", 1)).toBe(true);
+    expect(game.changeVote("Борис", -1)).toBe(false); // can't go below zero
+    expect(game.votes).toMatchObject({ Зоя: 9, Аня: 1, Борис: 0 });
+  });
+
   it("fortune wheel can be disabled with 0 rounds", () => {
     const game = dealt();
     game.config.fortuneRounds = 0;

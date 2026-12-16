@@ -9,6 +9,10 @@ const finish = () => {
   else if (result.kind === "kicked") toast.error(`Игрок ${result.target} изгнан голосованием!`);
 };
 
+const addVote = (name: string) => {
+  if (!game.changeVote(name, 1)) toast.warning("Голосов не может быть больше, чем живых игроков.");
+};
+
 const skip = () => {
   game.skipVoting();
   toast.info("Голосование пропущено. Никто не изгнан.");
@@ -37,6 +41,9 @@ const onWheelDone = () => {
     <div class="text-center space-y-2">
       <h1 class="text-3xl font-bold text-red-500">Голосование — день {{ game.day }}</h1>
       <p class="text-neutral-400 font-medium">Выберите, кого изгнать</p>
+      <p class="text-sm" :class="game.votesLeft === 0 ? 'text-amber-300' : 'text-neutral-500'">
+        Голосов: {{ game.totalVotes }} из {{ game.alivePlayers.length }}
+      </p>
     </div>
 
     <div class="w-full bg-neutral-900 border border-neutral-800 rounded-2xl p-6 shadow-xl flex flex-col gap-4">
@@ -54,7 +61,12 @@ const onWheelDone = () => {
             @click="game.changeVote(player.name, -1)"
           />
           <span class="text-rose-400 font-bold text-lg w-6 text-center">{{ game.votes[player.name] ?? 0 }}</span>
-          <SharedUiButton text="+" class="!py-1 !px-3 text-sm" @click="game.changeVote(player.name, 1)" />
+          <SharedUiButton
+            text="+"
+            class="!py-1 !px-3 text-sm"
+            :disabled="game.votesLeft === 0"
+            @click="addVote(player.name)"
+          />
         </div>
       </div>
 
