@@ -21,7 +21,7 @@ import {
   type Player,
   type Winner,
 } from "~/game/engine";
-import { ROLES, isEvil, type RoleId } from "~/game/roles";
+import { NIGHT_ORDER, ROLES, isEvil, type RoleId } from "~/game/roles";
 
 export type GamePhase = "setup" | "dealing" | "night" | "day" | "voting" | "gameOver";
 export type GameMode = "manual" | "dealt";
@@ -160,20 +160,26 @@ export const useGameStore = defineStore(
       lastCircle.value = [...roster.value];
     };
 
+    const NO_EVIL_ERROR = "Включите хотя бы одну отрицательную роль (мафия, дон, сектант или маньяк)";
+
     /** Host identifies roles during the first night. */
     const startManualGame = () => {
       prepareStart();
+      const roles = rolesForManualGame(config.value);
+      if (!roles.some(isEvil)) throw new Error(NO_EVIL_ERROR);
       mode.value = "manual";
       players.value = roster.value.map((name) => ({ name, role: null, alive: true, luckUsed: false }));
-      rolesInGame.value = rolesForManualGame(config.value);
+      rolesInGame.value = roles;
       startNight(0);
     };
 
     /** Roles are dealt randomly and shown to each player on the device. */
     const startDealtGame = () => {
       prepareStart();
+      const dealt = dealRoles(roster.value, config.value);
+      if (!dealt.some((p) => isEvil(p.role))) throw new Error(NO_EVIL_ERROR);
       mode.value = "dealt";
-      players.value = dealRoles(roster.value, config.value);
+      players.value = dealt;
       rolesInGame.value = [...new Set(players.value.map((p) => p.role!))].filter((r) => r !== "civilian");
       sectariansCreated.value = players.value.filter((p) => p.role === "sectarian").length;
       phase.value = "dealing";
@@ -280,7 +286,9 @@ export const useGameStore = defineStore(
           actor: actorLabel(step.role, identified),
           targets,
         };
-        const roleOf = (name: string) => findPlayer(name)?.role ?? null;
+        // Players recruited earlier tonight already count as sectarians for checks.
+        const roleOf = (name: string): RoleId | null =>
+          recruitedTonight.value.includes(name) ? "sectarian" : (findPlayer(name)?.role ?? null);
         const title = ROLES[step.role].name;
         const [first, second] = targets;
 
@@ -314,10 +322,37 @@ export const useGameStore = defineStore(
         }
 
         pendingActions.value.push(action);
+        if (action.type === "recruit" && action.accepted) activatePatrolIfDetectiveGone();
       }
 
       advanceStep();
       return feedback;
+    };
+
+    /**
+     * The patrol replaces the detective in the same night when the detective is
+     * recruited by the sect (or turns out not to be at the table on the first
+     * night). A detective killed at night or voted out is replaced from the next
+     * night — that is handled when the next night's steps are built.
+     */
+    const activatePatrolIfDetectiveGone = () => {
+      if (!rolesInGame.value.includes("patrol")) return;
+      if (currentDetectiveActive()) return;
+      const upcoming = steps.value.slice(stepIndex.value + 1);
+      if (upcoming.some((s) => s.role === "patrol" && s.act)) return;
+
+      const patrolOrder = NIGHT_ORDER.indexOf("patrol");
+      const offset = upcoming.findIndex((s) => s.act && NIGHT_ORDER.indexOf(s.role) > patrolOrder);
+      const insertAt = stepIndex.value + 1 + (offset === -1 ? upcoming.length : offset);
+      steps.value.splice(insertAt, 0, { role: "patrol", identifyCount: 0, act: true });
+    };
+
+    /** A detective is alive, not recruited tonight, or still to be identified tonight. */
+    const currentDetectiveActive = () => {
+      const detectives = aliveHoldersOf(players.value, "detective");
+      if (detectives.some((p) => !recruitedTonight.value.includes(p.name))) return true;
+      // First night: the detective may simply not be identified yet.
+      return night.value === 0 && rolesInGame.value.includes("detective") && !players.value.some((p) => p.role === "detective");
     };
 
     /** Called after the night wheel animation; the victim was fixed in `submitStep`. */
@@ -333,7 +368,17 @@ export const useGameStore = defineStore(
     const dropCurrentRole = () => {
       const step = currentStep.value;
       if (phase.value !== "night" || !step || step.identifyCount === 0 || nightWheel.value) return;
-      rolesInGame.value = rolesInGame.value.filter((r) => r !== step.role);
+      const role = step.role;
+      rolesInGame.value = rolesInGame.value.filter((r) => r !== role);
+
+      if (role === "mafia" && rolesInGame.value.includes("don")) {
+        // No plain mafia, but the don still makes the mafia kill tonight.
+        steps.value[stepIndex.value] = { role, identifyCount: 0, act: true };
+        return;
+      }
+      // e.g. maniac intro dropped → its kill step later tonight must go too.
+      steps.value = steps.value.filter((s, i) => i <= stepIndex.value || s.role !== role);
+      if (role === "detective") activatePatrolIfDetectiveGone();
       advanceStep();
     };
 

@@ -51,7 +51,8 @@ const finishEarly = () => {
             </span>
           </div>
 
-          <GameNightStepForm :key="`${game.night}-${game.stepIndex}`" :step="game.currentStep" />
+          <GameNightStepForm
+            :key="`${game.night}-${game.stepIndex}-${game.currentStep.identifyCount}`" :step="game.currentStep" />
         </div>
 
         <div v-else class="relative z-10 text-center text-neutral-400">Нет активных ролей этой ночью.</div>
