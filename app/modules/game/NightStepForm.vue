@@ -10,7 +10,14 @@ const toast = useToast();
 
 const role = computed(() => ROLES[step.role]);
 const identified = ref<string[]>(Array(step.identifyCount).fill(""));
-const targetCount = computed(() => (step.act ? targetCountFor(step.role, game.config) : 0));
+/** Holders of this role (incl. ones being identified) who were all recruited by the sect tonight. */
+const recruitedHolders = computed(() => {
+  const holders = [...game.currentHolders.map((p) => p.name), ...identified.value.filter(Boolean)];
+  return holders.length && holders.every((name) => game.recruitedTonight.includes(name)) ? holders : [];
+});
+const targetCount = computed(() =>
+  step.act && recruitedHolders.value.length === 0 ? targetCountFor(step.role, game.config) : 0,
+);
 const targets = ref<string[]>(Array(targetCount.value).fill(""));
 
 const toOptions = (names: string[]) => names.map((name) => ({ label: name, value: name }));
@@ -36,7 +43,9 @@ const targetOptions = (index: number) => {
 
 const identificationDone = computed(() => identified.value.every(Boolean));
 const canSubmit = computed(() => identificationDone.value && targets.value.every(Boolean));
-const actorsDead = computed(() => step.act && step.identifyCount === 0 && game.night > 0 && game.currentActors.length === 0);
+const actorsDead = computed(
+  () => step.act && step.identifyCount === 0 && game.night > 0 && game.currentHolders.length === 0,
+);
 const actorsText = computed(() => game.currentActors.map((p) => p.name).join(", "));
 
 const submit = (skip = false) => {
@@ -60,6 +69,12 @@ const submit = (skip = false) => {
     </p>
     <p v-if="healBlocked" class="w-full rounded-xl border border-sky-400/20 bg-sky-400/10 px-3 py-1 text-sm font-medium text-sky-200">
       {{ healBlocked }} лечили прошлой ночью — две ночи подряд лечить одного игрока нельзя.
+    </p>
+    <p
+      v-if="step.act && recruitedHolders.length"
+      class="w-full rounded-xl border border-purple-400/30 bg-purple-400/10 px-3 py-1 text-sm font-medium text-purple-200"
+    >
+      {{ recruitedHolders.join(", ") }} завербован(а) в секту этой ночью — пропускает ход.
     </p>
     <p v-if="actorsDead" class="w-full rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-1 text-sm font-medium text-amber-300">
       Игрок с этой ролью выбыл — выбор ни на что не влияет. Разыграйте ход для вида.

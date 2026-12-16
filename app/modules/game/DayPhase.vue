@@ -18,6 +18,13 @@ const isLogVisible = ref(false);
         Погибли: {{ game.lastLog.deaths.join(", ") }}
       </p>
       <p v-else class="text-emerald-300 font-medium">Этой ночью никто не погиб.</p>
+      <p
+        v-if="game.lastLog?.recruitedButDied?.length"
+        class="rounded-xl border border-purple-400/30 bg-purple-400/10 px-3 py-2 text-sm text-purple-200"
+      >
+        {{ game.lastLog.recruitedButDied.join(", ") }} — завербован(а) сектой, но погиб(ла) этой ночью.
+        Сообщите, что это была последняя ночь.
+      </p>
       <p class="text-neutral-400">Живые игроки: {{ game.alivePlayers.length }}</p>
       <p v-if="game.isFortuneDay" class="text-sm text-purple-300">Сегодня изгнанного может спасти Колесо Фортуны.</p>
 
@@ -57,6 +64,9 @@ const isLogVisible = ref(false);
           <li v-if="game.lastLog.saved.length">Спасены доктором: {{ game.lastLog.saved.join(", ") }}</li>
           <li v-if="game.lastLog.luckyUsed.length">Везунчик пережил попадание: {{ game.lastLog.luckyUsed.join(", ") }}</li>
           <li v-if="game.lastLog.recruited.length">Завербованы в секту: {{ game.lastLog.recruited.join(", ") }}</li>
+          <li v-if="game.lastLog.recruitedButDied?.length">
+            Завербованы, но погибли: {{ game.lastLog.recruitedButDied.join(", ") }}
+          </li>
         </ul>
       </div>
     </SharedUiModal>

@@ -75,6 +75,7 @@ describe("resolveNight", () => {
     });
     const out = resolveNight(table(), [recruit("C"), recruit("B"), kill("mafia", "B")]);
     expect(out.recruited).toEqual(["C"]);
+    expect(out.recruitedButDied).toEqual(["B"]);
     expect(out.players.find((x) => x.name === "C")!.role).toBe("sectarian");
     expect(out.players.find((x) => x.name === "B")!.role).toBe("doctor");
   });

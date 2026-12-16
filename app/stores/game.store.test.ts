@@ -254,6 +254,69 @@ describe("dealt game", () => {
     expect(roleOf(game, "Гена")).toBe("civilian");
   });
 
+  it("recruited and killed the same night: skips the turn, dies at dawn", () => {
+    const game = setup();
+    game.startDealtGame();
+    const roles = ["mafia", "sectarian", "detective", "doctor", "civilian", "civilian", "civilian", "civilian", "civilian", "civilian"] as const;
+    game.players = NAMES.map((name, i) => ({ name, role: roles[i]!, alive: true, luckUsed: false }));
+    game.rolesInGame = ["mafia", "sectarian", "detective", "doctor"];
+    game.sectariansCreated = 1;
+    game.finishDealing();
+
+    game.submitStep({ targets: ["Вика"] }); // mafia shoots the detective
+    game.submitStep({ targets: ["Вика"] }); // sect recruits the detective
+    game.submitStep({}); // detective skips
+    game.submitStep({ targets: ["Даша"] }); // doctor heals someone else
+
+    expect(aliveOf(game, "Вика")).toBe(false);
+    expect(roleOf(game, "Вика")).toBe("detective");
+    expect(game.lastLog).toMatchObject({ deaths: ["Вика"], recruited: [], recruitedButDied: ["Вика"] });
+  });
+
+  describe("recruited by the sect tonight", () => {
+    const sectGame = (maxSectarians = 3) => {
+      const game = setup();
+      game.config.maxSectarians = maxSectarians;
+      game.startDealtGame();
+      const roles = ["mafia", "sectarian", "detective", "doctor", "civilian", "civilian", "civilian", "civilian", "civilian", "civilian"] as const;
+      game.players = NAMES.map((name, i) => ({ name, role: roles[i]!, alive: true, luckUsed: false }));
+      game.rolesInGame = ["mafia", "sectarian", "detective", "doctor"];
+      game.sectariansCreated = 1;
+      game.finishDealing();
+      expect(game.steps.map((s) => s.role)).toEqual(["mafia", "sectarian", "detective", "doctor"]);
+      return game;
+    };
+
+    it("a recruited player skips their choice, killed players still act", () => {
+      const game = sectGame();
+      game.submitStep({ targets: ["Гена"] }); // mafia shoots the doctor
+      game.submitStep({ targets: ["Вика"] }); // sect recruits the detective
+      expect(game.recruitedTonight).toEqual(["Вика"]);
+      expect(game.currentActors).toEqual([]);
+      expect(() => game.submitStep({ targets: ["Аня"] })).toThrow(/пропускает ход/);
+      expect(game.submitStep({})).toBeNull();
+
+      expect(game.currentActors.map((p) => p.name)).toEqual(["Гена"]); // shot doctor still heals
+      game.submitStep({ targets: ["Даша"] });
+
+      expect(game.phase).toBe("day");
+      expect(aliveOf(game, "Гена")).toBe(false);
+      expect(game.lastLog?.actions.find((a) => a.role === "doctor")).toMatchObject({ type: "heal", targets: ["Даша"] });
+      expect(roleOf(game, "Вика")).toBe("sectarian");
+      const skipped = game.lastLog?.actions.find((a) => a.role === "detective");
+      expect(skipped).toMatchObject({ type: "skip", actor: "Вика", result: "завербован в секту — ход пропущен" });
+    });
+
+    it("a rejected recruit (limit reached) does not block the turn", () => {
+      const game = sectGame(1);
+      game.submitStep({ targets: [] });
+      expect(game.submitStep({ targets: ["Вика"] })?.tone).toBe("error");
+      expect(game.recruitedTonight).toEqual([]);
+      expect(game.submitStep({ targets: ["Аня"] })?.tone).toBe("error"); // detective finds mafia
+      expect(roleOf(game, "Вика")).toBe("detective");
+    });
+  });
+
   it("ends the game when a team wins and stays over", () => {
     const game = setup();
     game.startDealtGame();

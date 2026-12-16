@@ -63,6 +63,8 @@ export interface NightOutcome {
   saved: string[];
   luckyUsed: string[];
   recruited: string[];
+  /** Recruited this night but killed too: they woke with the sect, but this was their last night. */
+  recruitedButDied: string[];
 }
 
 export interface Winner {
@@ -245,7 +247,14 @@ export const resolveNight = (players: readonly Player[], actions: readonly Night
     actions.filter((a) => a.type === "recruit" && a.accepted).flatMap((a) => a.targets),
   );
 
-  const outcome: NightOutcome = { players: [], deaths: [], saved: [], luckyUsed: [], recruited: [] };
+  const outcome: NightOutcome = {
+    players: [],
+    deaths: [],
+    saved: [],
+    luckyUsed: [],
+    recruited: [],
+    recruitedButDied: [],
+  };
 
   outcome.players = players.map((original) => {
     const player = { ...original };
@@ -267,9 +276,13 @@ export const resolveNight = (players: readonly Player[], actions: readonly Night
       }
     }
 
-    if (player.alive && recruits.has(player.name) && player.role !== "sectarian") {
-      player.role = "sectarian";
-      outcome.recruited.push(player.name);
+    if (recruits.has(player.name) && player.role !== "sectarian") {
+      if (player.alive) {
+        player.role = "sectarian";
+        outcome.recruited.push(player.name);
+      } else {
+        outcome.recruitedButDied.push(player.name);
+      }
     }
     return player;
   });

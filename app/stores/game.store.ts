@@ -86,17 +86,28 @@ export const useGameStore = defineStore(
     const totalVotes = computed(() => Object.values(votes.value).reduce((sum, n) => sum + n, 0));
     const votesLeft = computed(() => Math.max(alivePlayers.value.length - totalVotes.value, 0));
 
-    /** Alive players who act during the current step (excluding ones being identified). */
     /** Player the doctor healed last night; logs hold exactly one entry per night. */
     const doctorBlockedTarget = computed(() => {
       const previous = logs.value.at(-1);
       return previous && previous.night === night.value - 1 ? blockedHealTarget(previous.actions) : null;
     });
 
-    const currentActors = computed(() => {
+    /**
+     * Players recruited by the sect earlier tonight. They still change role only
+     * at dawn, but they no longer use their own role's action this night.
+     */
+    const recruitedTonight = computed(() =>
+      pendingActions.value.filter((a) => a.type === "recruit" && a.accepted).flatMap((a) => a.targets),
+    );
+
+    /** Alive holders of the current step's role, including those recruited tonight. */
+    const currentHolders = computed(() => {
       const step = currentStep.value;
       return step ? aliveHoldersOf(players.value, step.role) : [];
     });
+
+    /** Players who actually act during the current step (excluding ones being identified). */
+    const currentActors = computed(() => currentHolders.value.filter((p) => !recruitedTonight.value.includes(p.name)));
 
     const findPlayer = (name: string) => players.value.find((p) => p.name === name);
 
@@ -209,6 +220,10 @@ export const useGameStore = defineStore(
         if (!player?.alive || player.role !== null) throw new Error(`${name} уже имеет роль`);
       }
       if (!step.act && targets.length) throw new Error("Эта роль сейчас не действует");
+      const holders = [...currentHolders.value.map((p) => p.name), ...identified];
+      if (targets.length && holders.length && holders.every((name) => recruitedTonight.value.includes(name))) {
+        throw new Error("Игрок завербован в секту этой ночью и пропускает ход");
+      }
       if (!unique(targets)) throw new Error("Выберите разных игроков");
 
       const actingNames = new Set([...currentActors.value.map((p) => p.name), ...identified]);
@@ -246,6 +261,17 @@ export const useGameStore = defineStore(
         night.value === 0 && step.role === "mafia" && rolesInGame.value.includes("don") && !players.value.some((p) => p.role === "don");
       const actorsAlive = currentActors.value.length > 0 || donIdentifiedLater;
       let feedback: StepFeedback | null = null;
+
+      // Every holder of this role was recruited by the sect earlier tonight.
+      if (step.act && !actorsAlive && currentHolders.value.length > 0) {
+        pendingActions.value.push({
+          role: step.role,
+          type: "skip",
+          actor: currentHolders.value.map((p) => p.name).join(", "),
+          targets: [],
+          result: "завербован в секту — ход пропущен",
+        });
+      }
 
       if (step.act && actorsAlive) {
         const action: NightAction = {
@@ -426,6 +452,8 @@ export const useGameStore = defineStore(
       alivePlayers,
       currentStep,
       currentActors,
+      currentHolders,
+      recruitedTonight,
       doctorBlockedTarget,
       isMasterMode,
       day,
