@@ -12,6 +12,7 @@ import {
   pickRandom,
   resolveNight,
   rolesForManualGame,
+  targetCountFor,
   tallyVotes,
   type GameConfig,
   type NightAction,
@@ -54,7 +55,7 @@ export const useGameStore = defineStore(
     // --- setup ---------------------------------------------------------------
     const roster = ref<string[]>([]);
     const lastCircle = ref<string[]>([]);
-    const config = ref<GameConfig>({ disabledRoles: [], mafiaCount: 1, maxSectarians: 2, fortuneRounds: 2 });
+    const config = ref<GameConfig>({ disabledRoles: [], mafiaCount: 1, maxSectarians: 2, fortuneRounds: 2, maniacTargets: 1 });
 
     // --- game ----------------------------------------------------------------
     const mode = ref<GameMode>("manual");
@@ -69,6 +70,8 @@ export const useGameStore = defineStore(
     const logs = ref<NightLog[]>([]);
     const votes = ref<Record<string, number>>({});
     const wheel = ref<FortuneWheel | null>(null);
+    /** Night fortune wheel choosing the maniac's victim out of two picks. */
+    const nightWheel = ref<{ candidates: string[]; chosen: string } | null>(null);
     const winner = ref<Winner | null>(null);
     const dealtSeen = ref<string[]>([]);
 
@@ -131,6 +134,7 @@ export const useGameStore = defineStore(
       logs.value = [];
       votes.value = {};
       wheel.value = null;
+      nightWheel.value = null;
       winner.value = null;
       dealtSeen.value = [];
     };
@@ -184,6 +188,7 @@ export const useGameStore = defineStore(
       steps.value = buildNightSteps(players.value, rolesInGame.value, config.value, index);
       stepIndex.value = 0;
       pendingActions.value = [];
+      nightWheel.value = null;
       phase.value = "night";
     };
 
@@ -214,9 +219,8 @@ export const useGameStore = defineStore(
           throw new Error(`Доктор не может лечить ${name} две ночи подряд`);
         }
       }
-      const kind = ROLES[step.role].nightAction;
-      const expected = kind === "compare" ? 2 : 1;
-      if (targets.length && targets.length !== expected) throw new Error("Неверное количество целей");
+      const expected = targetCountFor(step.role, config.value);
+      if (targets.length && targets.length !== expected) throw new Error(`Выберите целей: ${expected}`);
     };
 
     /**
@@ -226,6 +230,7 @@ export const useGameStore = defineStore(
     const submitStep = (input: StepInput): StepFeedback | null => {
       const step = currentStep.value;
       if (phase.value !== "night" || !step) throw new Error("Сейчас нет ночного хода");
+      if (nightWheel.value) throw new Error("Дождитесь Колеса Фортуны");
       const identified = input.identified ?? [];
       const targets = input.targets ?? [];
       validateStep(step, identified, targets);
@@ -270,6 +275,16 @@ export const useGameStore = defineStore(
           action.accepted = !alreadySectarian && !limitReached;
           action.result = action.accepted ? "завербован (утром)" : alreadySectarian ? "уже в секте" : "лимит сектантов исчерпан";
           feedback = { tone: action.accepted ? "success" : "error", title, message: `${first}: ${action.result}` };
+        } else if (action.type === "kill" && step.role === "maniac" && targets.length > 1) {
+          // Fortune wheel decides which of the two picks is attacked; the UI
+          // animates it and then calls `finishNightWheel` to continue the night.
+          const chosen = pickRandom(targets)!;
+          action.targets = [chosen];
+          action.candidates = [...targets];
+          action.result = `Колесо Фортуны выбрало из: ${targets.join(", ")}`;
+          pendingActions.value.push(action);
+          nightWheel.value = { candidates: [...targets], chosen };
+          return null;
         }
 
         pendingActions.value.push(action);
@@ -279,10 +294,19 @@ export const useGameStore = defineStore(
       return feedback;
     };
 
+    /** Called after the night wheel animation; the victim was fixed in `submitStep`. */
+    const finishNightWheel = (): string | null => {
+      if (phase.value !== "night" || !nightWheel.value) return null;
+      const { chosen } = nightWheel.value;
+      nightWheel.value = null;
+      advanceStep();
+      return chosen;
+    };
+
     /** First night: nobody has this role, so remove it from the game. */
     const dropCurrentRole = () => {
       const step = currentStep.value;
-      if (phase.value !== "night" || !step || step.identifyCount === 0) return;
+      if (phase.value !== "night" || !step || step.identifyCount === 0 || nightWheel.value) return;
       rolesInGame.value = rolesInGame.value.filter((r) => r !== step.role);
       advanceStep();
     };
@@ -294,6 +318,7 @@ export const useGameStore = defineStore(
 
     const finishNight = () => {
       if (phase.value !== "night") return;
+      nightWheel.value = null;
       const outcome = resolveNight(players.value, pendingActions.value);
       players.value = outcome.players;
       sectariansCreated.value += outcome.recruited.length;
@@ -395,6 +420,7 @@ export const useGameStore = defineStore(
       logs,
       votes,
       wheel,
+      nightWheel,
       winner,
       dealtSeen,
       alivePlayers,
@@ -419,6 +445,7 @@ export const useGameStore = defineStore(
       submitStep,
       dropCurrentRole,
       finishNight,
+      finishNightWheel,
       startVoting,
       changeVote,
       finishVoting,

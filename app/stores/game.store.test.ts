@@ -175,6 +175,49 @@ describe("dealt game", () => {
     expect(game.lastLog?.actions.some((a) => a.type === "heal" && a.targets[0] === "Аня")).toBe(true);
   });
 
+  it("maniac with two targets: fortune wheel picks one victim", () => {
+    const game = setup();
+    game.config.maniacTargets = 2;
+    game.startDealtGame();
+    // dealt() replaces players; reuse its deterministic table
+    const roles = ["mafia", "don", "maniac", "detective", "doctor", "patrol", "lucky-guy", "civilian", "civilian", "civilian"] as const;
+    game.players = NAMES.map((name, i) => ({ name, role: roles[i]!, alive: true, luckUsed: false }));
+    game.rolesInGame = ["mafia", "don", "maniac", "detective", "doctor", "patrol", "lucky-guy"];
+    game.finishDealing();
+
+    game.submitStep({ targets: [] }); // mafia skips
+    game.submitStep({ targets: [] }); // don skips
+    expect(game.currentStep?.role).toBe("maniac");
+    expect(() => game.submitStep({ targets: ["Зоя"] })).toThrow(/целей: 2/);
+
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.99); // picks the 2nd candidate
+    game.submitStep({ targets: ["Зоя", "Катя"] });
+    random.mockRestore();
+
+    expect(game.nightWheel).toEqual({ candidates: ["Зоя", "Катя"], chosen: "Катя" });
+    expect(game.currentStep?.role).toBe("maniac"); // waits for the wheel
+    expect(() => game.submitStep({ targets: [] })).toThrow(/Колеса/);
+
+    expect(game.finishNightWheel()).toBe("Катя");
+    expect(game.nightWheel).toBeNull();
+    expect(game.currentStep?.role).toBe("detective");
+
+    game.finishNight();
+    expect(game.lastLog?.deaths).toEqual(["Катя"]);
+    expect(aliveOf(game, "Зоя")).toBe(true);
+    const maniacAction = game.lastLog?.actions.find((a) => a.role === "maniac");
+    expect(maniacAction).toMatchObject({ type: "kill", targets: ["Катя"], candidates: ["Зоя", "Катя"] });
+  });
+
+  it("maniac with one target needs no wheel", () => {
+    const game = dealt();
+    game.submitStep({ targets: [] });
+    game.submitStep({ targets: [] });
+    game.submitStep({ targets: ["Зоя"] });
+    expect(game.nightWheel).toBeNull();
+    expect(game.currentStep?.role).toBe("detective");
+  });
+
   it("fortune wheel can be disabled with 0 rounds", () => {
     const game = dealt();
     game.config.fortuneRounds = 0;

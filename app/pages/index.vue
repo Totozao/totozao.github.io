@@ -142,6 +142,13 @@ useHead({
         <SharedUiInput v-model.number="game.config.maxSectarians" label="Максимум сектантов" type="number" min="0" />
         <SharedUiInput v-model.number="game.config.mafiaCount" label="Количество мафий (без Дона)" type="number" min="0" />
         <SharedUiInput v-model.number="game.config.fortuneRounds" label="Колесо Фортуны (дней, 0 — выкл.)" type="number" min="0" />
+        <SharedUiInput
+          v-model.number="game.config.maniacTargets"
+          label="Целей маньяка за ночь (2 — решает Колесо Фортуны)"
+          type="number"
+          min="1"
+          max="2"
+        />
       </div>
     </section>
 

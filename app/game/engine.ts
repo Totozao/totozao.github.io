@@ -29,6 +29,8 @@ export interface GameConfig {
   mafiaCount: number;
   maxSectarians: number;
   fortuneRounds: number;
+  /** Maniac picks this many targets (1 or 2); with 2 the fortune wheel picks the one who is attacked. */
+  maniacTargets: number;
 }
 
 export interface NightStep {
@@ -51,6 +53,8 @@ export interface NightAction {
   result?: string;
   /** Recruit was accepted (limit not exceeded and target not a sectarian). */
   accepted?: boolean;
+  /** Maniac's two picks when the fortune wheel chose the actual victim. */
+  candidates?: string[];
 }
 
 export interface NightOutcome {
@@ -74,9 +78,9 @@ export const MIN_PLAYERS = 6;
 // Helpers
 // ---------------------------------------------------------------------------
 
-export const clampInt = (value: unknown, min: number, fallback: number): number => {
+export const clampInt = (value: unknown, min: number, fallback: number, max = Infinity): number => {
   const n = Math.floor(Number(value));
-  return Number.isFinite(n) ? Math.max(n, min) : fallback;
+  return Number.isFinite(n) ? Math.min(Math.max(n, min), max) : fallback;
 };
 
 export const normalizeConfig = (config: GameConfig): GameConfig => ({
@@ -84,7 +88,15 @@ export const normalizeConfig = (config: GameConfig): GameConfig => ({
   mafiaCount: clampInt(config.mafiaCount, 0, 1),
   maxSectarians: clampInt(config.maxSectarians, 0, 2),
   fortuneRounds: clampInt(config.fortuneRounds, 0, 2),
+  maniacTargets: clampInt(config.maniacTargets, 1, 1, 2),
 });
+
+/** How many targets a role picks at night. */
+export const targetCountFor = (role: RoleId, config: Pick<GameConfig, "maniacTargets">): number => {
+  if (ROLES[role].nightAction === "compare") return 2;
+  if (role === "maniac") return clampInt(config.maniacTargets, 1, 1, 2);
+  return 1;
+};
 
 /** Unbiased in-place-free Fisher–Yates shuffle. */
 export const shuffle = <T>(items: readonly T[], rng: Rng = Math.random): T[] => {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ROLES } from "~/game/roles";
-import type { NightStep } from "~/game/engine";
+import { targetCountFor, type NightStep } from "~/game/engine";
 
 /** Form for one night step. Re-created (via :key) for every step, so local state resets. */
 const { step } = defineProps<{ step: NightStep }>();
@@ -10,7 +10,7 @@ const toast = useToast();
 
 const role = computed(() => ROLES[step.role]);
 const identified = ref<string[]>(Array(step.identifyCount).fill(""));
-const targetCount = computed(() => (step.act ? (role.value.nightAction === "compare" ? 2 : 1) : 0));
+const targetCount = computed(() => (step.act ? targetCountFor(step.role, game.config) : 0));
 const targets = ref<string[]>(Array(targetCount.value).fill(""));
 
 const toOptions = (names: string[]) => names.map((name) => ({ label: name, value: name }));
@@ -78,6 +78,9 @@ const submit = (skip = false) => {
 
     <div v-if="targetCount > 0" class="flex flex-col gap-3">
       <p class="text-sm text-neutral-400">{{ role.prompt }}</p>
+      <p v-if="step.role === 'maniac' && targetCount > 1" class="text-sm text-purple-300">
+        Маньяк выбирает двух игроков — Колесо Фортуны решит, на кого он нападёт.
+      </p>
       <SharedUiDropDown
         v-for="(_, index) in targets"
         :key="`target-${index}`"

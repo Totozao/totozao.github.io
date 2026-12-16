@@ -2,6 +2,12 @@
 import { ROLES } from "~/game/roles";
 
 const game = useGameStore();
+const toast = useToast();
+
+const onWheelDone = () => {
+  const victim = game.finishNightWheel();
+  if (victim) toast.error(`Маньяк нападает на игрока ${victim}`, "Колесо Фортуны", 6000);
+};
 
 const finishEarly = () => {
   const remaining = game.steps.length - game.stepIndex;
@@ -21,7 +27,14 @@ const finishEarly = () => {
       </p>
     </div>
 
-    <div class="w-full bg-neutral-900 border border-neutral-800 rounded-2xl p-6 shadow-xl relative overflow-hidden">
+    <GameFortuneWheel
+      v-if="game.nightWheel"
+      :candidates="game.nightWheel.candidates"
+      :chosen="game.nightWheel.chosen"
+      @done="onWheelDone"
+    />
+
+    <div v-else class="w-full bg-neutral-900 border border-neutral-800 rounded-2xl p-6 shadow-xl relative overflow-hidden">
       <div class="absolute inset-0 bg-gradient-to-br from-blue-500/10 via-indigo-500/5 to-purple-500/10 pointer-events-none" />
 
       <Transition name="role-card" mode="out-in">
@@ -46,6 +59,7 @@ const finishEarly = () => {
     </div>
 
     <SharedUiButton
+      v-if="!game.nightWheel"
       class="w-full !bg-neutral-800 !text-neutral-300 hover:!bg-neutral-700"
       text="Завершить ночь"
       @click="finishEarly"

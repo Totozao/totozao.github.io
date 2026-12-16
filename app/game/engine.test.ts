@@ -9,6 +9,7 @@ import {
   rolesForManualGame,
   shuffle,
   tallyVotes,
+  targetCountFor,
   type GameConfig,
   type NightAction,
   type Player,
@@ -23,6 +24,7 @@ const config = (overrides: Partial<GameConfig> = {}): GameConfig => ({
   mafiaCount: 1,
   maxSectarians: 2,
   fortuneRounds: 2,
+  maniacTargets: 1,
   ...overrides,
 });
 const seeded = (seed = 1) => () => {
@@ -193,13 +195,25 @@ describe("blockedHealTarget", () => {
   });
 });
 
+describe("targetCountFor", () => {
+  it("maniac picks 1 or 2 targets depending on settings", () => {
+    expect(targetCountFor("maniac", { maniacTargets: 1 })).toBe(1);
+    expect(targetCountFor("maniac", { maniacTargets: 2 })).toBe(2);
+    expect(targetCountFor("maniac", { maniacTargets: undefined as never })).toBe(1);
+    expect(targetCountFor("mafia", { maniacTargets: 2 })).toBe(1);
+    expect(targetCountFor("journalist", { maniacTargets: 1 })).toBe(2);
+  });
+});
+
 describe("helpers", () => {
   it("shuffle keeps all items", () => {
     expect(shuffle([1, 2, 3, 4, 5], seeded()).sort()).toEqual([1, 2, 3, 4, 5]);
   });
 
   it("normalizeConfig accepts 0 fortune rounds and fixes garbage input", () => {
-    const cfg = normalizeConfig({ disabledRoles: [], mafiaCount: "2" as never, maxSectarians: -1, fortuneRounds: 0 });
-    expect(cfg).toEqual({ disabledRoles: [], mafiaCount: 2, maxSectarians: 0, fortuneRounds: 0 });
+    const cfg = normalizeConfig({ disabledRoles: [], mafiaCount: "2" as never, maxSectarians: -1, fortuneRounds: 0, maniacTargets: 5 });
+    expect(cfg).toEqual({ disabledRoles: [], mafiaCount: 2, maxSectarians: 0, fortuneRounds: 0, maniacTargets: 2 });
+    // Settings saved before the option existed fall back to one target.
+    expect(normalizeConfig({ disabledRoles: [], mafiaCount: 1, maxSectarians: 2, fortuneRounds: 2 } as unknown as GameConfig).maniacTargets).toBe(1);
   });
 });
